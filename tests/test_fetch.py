@@ -1,3 +1,7 @@
+import urllib.error
+
+import pytest
+
 from graphask.ingest import fetch
 from graphask.ingest.fetch import base_id, is_relevant
 
@@ -38,3 +42,34 @@ def test_excluded_ids_are_read_without_version(tmp_path, monkeypatch):
 def test_excluded_ids_missing_file_is_empty(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch, "EXCLUDED_PATH", tmp_path / "nope.txt")
     assert fetch.excluded_ids() == []
+
+
+def _http_error(code):
+    return urllib.error.HTTPError("http://x", code, "error", {}, None)
+
+
+def test_missing_pdf_is_not_retried(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_urlopen(req, timeout):
+        calls.append(1)
+        raise _http_error(404)
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(fetch.PermanentDownloadError):
+        fetch.fetch_file("http://x/pdf", tmp_path / "a.pdf")
+    assert len(calls) == 1
+
+
+def test_server_errors_are_retried(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_urlopen(req, timeout):
+        calls.append(1)
+        raise _http_error(503)
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(fetch.time, "sleep", lambda seconds: None)
+    with pytest.raises(urllib.error.HTTPError):
+        fetch.fetch_file("http://x/pdf", tmp_path / "a.pdf", attempts=3)
+    assert len(calls) == 3

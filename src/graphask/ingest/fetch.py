@@ -1,5 +1,6 @@
 import json
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -61,6 +62,10 @@ def excluded_ids() -> list[str]:
     return read_id_file(EXCLUDED_PATH) if EXCLUDED_PATH.exists() else []
 
 
+class PermanentDownloadError(Exception):
+    """Server response: file does not exist. Retrying is useless."""
+
+
 def fetch_file(url: str, dest: Path, attempts: int = 4) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": "graphask-research-project"})
     for attempt in range(1, attempts + 1):
@@ -68,12 +73,17 @@ def fetch_file(url: str, dest: Path, attempts: int = 4) -> None:
             with urllib.request.urlopen(req, timeout=120) as resp:
                 dest.write_bytes(resp.read())
             return
+        except urllib.error.HTTPError as e:
+            if 400 <= e.code < 500 and e.code != 429:
+                raise PermanentDownloadError(f"HTTP {e.code}") from e
+            error = e
         except Exception as e:
-            if attempt == attempts:
-                raise
-            wait = 10 * attempt
-            print(f" retry {attempt}/{attempts - 1} after error: {e} (waiting {wait}s)")
-            time.sleep(wait)
+            error = e
+        if attempt == attempts:
+            raise error
+        wait = 10 * attempt
+        print(f" retry {attempt}/{attempts - 1} after error: {error} (waiting {wait}s)")
+        time.sleep(wait)
 
 
 def to_record(r: arxiv.Result) -> dict:
@@ -146,6 +156,7 @@ def run(target: int = 400, per_query: int = 400) -> None:
     print(f"Selected {len(records)} papers & metadata saved to {METADATA_PATH}")
 
     failed = []
+    unavailable = []
     todo = [(bid, rec) for bid, rec in records.items() if not existing_pdf(bid)]
     for n, (_bid, rec) in enumerate(todo, start=1):
         print(f"[{n}/{len(todo)}] downloading {rec['id']}")
@@ -153,6 +164,9 @@ def run(target: int = 400, per_query: int = 400) -> None:
         try:
             fetch_file(url, Path(rec["pdf"]))
             time.sleep(3)
+        except PermanentDownloadError as e:
+            print(f"Unavailable {rec['id']}: {e}")
+            unavailable.append(_bid)
         except Exception as e:
             print(f"  FAILED {rec['id']}: {e}")
             failed.append(rec["id"])
