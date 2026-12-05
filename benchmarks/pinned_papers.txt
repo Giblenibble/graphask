@@ -1,0 +1,27 @@
+# Benchmark papers.
+# Always in corpus.
+# Ignores versions and comments.
+
+# Seed papers
+1609.02907 # GCN
+1706.02216 # GraphSAGE
+1710.10903 # GAT
+1810.00826 # GIN
+1704.01212 # MPNN
+
+# Papers used by seed questions
+2405.06553  # property valuation (Q8)
+2604.20082  # concept graph convolutions
+2512.20094  # JSD message passing, rich-text graphs
+2305.10771  # Seq-HGNN
+1911.05485  # diffusion improves graph learning
+2402.07025  # generalization error, mean-field (Q7)
+2411.00835  # scalable MPNNs (GraphSAINT bibliography near miss)
+2310.19763  # neural PDE solvers (Q8)
+2511.15246  # quantum GNN, D2D power allocation (Q8)
+2410.05499  # unitary convolutions (GPS near miss)
+2207.06221  # collaboration-aware GCN, recommenders (Q8)
+2606.18317  # K-hop Gaussian diffusion
+2206.10991  # convolution on graphs via energies
+2304.11140  # convergence of message passing GNNs (Q7)
+2505.11346  # MIMO graph convolutions (GraphGPS on ZINC12K)
