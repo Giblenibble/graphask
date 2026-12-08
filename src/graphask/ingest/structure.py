@@ -2,12 +2,19 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from graphask.ingest.clean import extract_pdf, is_heading
+from graphask.ingest.clean import REFERENCE_HEADINGS, extract_pdf, is_heading
 
-CAPTION_RE = re.compile(r"^(figure|fig.\.|table)\s+\d+", re.IGNORECASE)
-REFERENCES_RE = re.compile(r"^(\d+\.?\s+)?(references|bibliography)$", re.IGNORECASE)
+CAPTION_RE = re.compile(r"^(figure|fig\.|table)\s+\d+", re.IGNORECASE)
+NUMBERING_RE = re.compile(r"^(?:\d+\.?|[ivxlc]+\.)")
+REFS_INLINE_RE = re.compile(
+    r"^(?:(?:\d+|[IVXLC]+)\.?\s+)?(?:references|bibliography)\s+\S", re.IGNORECASE
+)
+REFS_NUMBERED_RE = re.compile(
+    r"^(?:(?:\d+|[IVXLC]+)\.?\s+)?(?:references|bibliography)\s+\[1\]", re.IGNORECASE
+)
 APPENDIX_RE = re.compile(r"^[A-Z](\.\d+)*\.?\s+[A-Z][^.,]{3,70}$")
 YEAR_RE = re.compile(r"\b(19|20)\d{2}\b")
+BRACKET_ENTRY_RE = re.compile(r"^\[\d+\]")
 TERMINAL_RE = re.compile(r"[.!?:]['\")\]]*$")
 BULLET_STARTS = ("•", "-", "- ")
 
@@ -26,6 +33,16 @@ class Block:
             self.page_end = self.page
 
 
+def is_references_heading(text: str) -> bool:
+    compact = NUMBERING_RE.sub("", re.sub(r"\s+", "", text).lower())
+    return compact in REFERENCE_HEADINGS
+
+
+def looks_like_bibliography(texts: list[str], i: int) -> bool:
+    following = texts[i + 1 : i + 11]
+    return any(YEAR_RE.search(t) or BRACKET_ENTRY_RE.match(t) for t in following)
+
+
 def is_appendix_start(text: str) -> bool:
     if text.lower().startswith("appendix"):
         return True
@@ -34,19 +51,48 @@ def is_appendix_start(text: str) -> bool:
 
 def classify(text: str) -> str:
     short = len(text) <= 100 and len(text.split()) <= 12
-    if short and not TERMINAL_RE.search(text) and (is_heading(text) or is_appendix_start(text)):
+    heading_like = is_heading(text) or is_appendix_start(text) or is_references_heading(text)
+    if short and not TERMINAL_RE.search(text) and heading_like:
         return "heading"
     if CAPTION_RE.match(text):
         return "caption"
     return "body"
 
 
+def _unheaded_start(blocks: list[Block]) -> int | None:
+    for i, b in enumerate(blocks):
+        if b.kind == "body" and b.text.startswith("[1]") and len(b.text) > 30:
+            later = blocks[i + 1 : i + 26]
+            if sum(1 for x in later if BRACKET_ENTRY_RE.match(x.text)) >= 3:
+                return i
+    return None
+
+
 def tag_references(blocks: list[Block]) -> None:
-    earliest = int(len(blocks) * 0.3)
+    texts = [b.text for b in blocks]
+
+    def starts_section(i: int) -> bool:
+        b = blocks[i]
+        heading = (
+            b.kind == "heading"
+            and is_references_heading(b.text)
+            and looks_like_bibliography(texts, i)
+        )
+        merged = (
+            b.kind == "body"
+            and REFS_INLINE_RE.match(b.text)
+            and (YEAR_RE.search(b.text[:200]) or REFS_NUMBERED_RE.match(b.text))
+        )
+        return bool(heading or merged)
+
+    fallback = None
+    if not any(starts_section(i) for i in range(len(blocks))):
+        fallback = _unheaded_start(blocks)
+
     in_refs = False
     for i, b in enumerate(blocks):
         if not in_refs:
-            if i >= earliest and b.kind == "heading" and REFERENCES_RE.match(b.text):
+            if starts_section(i) or i == fallback:
                 in_refs = True
                 b.kind = "reference"
             continue

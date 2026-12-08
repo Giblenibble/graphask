@@ -2,6 +2,25 @@ import re
 import unicodedata
 from collections import Counter
 
+HEADING_RE = re.compile(r"^(\d+(\.\d+)*\.?|[A-Z]\.)\s+\S")
+REFERENCE_HEADINGS = {
+    "references",
+    "bibliography",
+    "notesandreferences",
+    "referencesandnotes",
+    "referencelist",
+    "literaturecited",
+    "workscited",
+}
+KNOWN_HEADINGS = {
+    "abstract",
+    "acknowledgments",
+    "acknowledgements",
+    "conclusion",
+    "conclusions",
+} | REFERENCE_HEADINGS
+FOOTNOTE_RE = re.compile(r"^\d[A-Z][a-z]")
+
 
 def clean_text(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")  # normalize line endings
@@ -16,13 +35,9 @@ def extract_blocks(page) -> list[str]:
     return [clean_text(b[4]) for b in blocks if b[6] == 0 and b[4].strip()]
 
 
-HEADING_RE = re.compile(r"^(\d+(\.\d+)*\.?|[A-Z]\.)\s+\S")
-KNOWN_HEADINGS = {"abstract", "references", "acknowledgements", "conclusion", "conclusions"}
-FOOTNOTE_RE = re.compile(r"^\d[A-Z][a-z]")
-
-
 def is_heading(text: str) -> bool:
-    return bool(HEADING_RE.match(text)) or text.lower() in KNOWN_HEADINGS
+    compact = re.sub(r"\s+", "", text).lower()  # R EFERENCES become references
+    return bool(HEADING_RE.match(text)) or compact in KNOWN_HEADINGS
 
 
 def filter_pages(pages: list[list[str]], min_len: int = 40) -> list[list[str]]:
