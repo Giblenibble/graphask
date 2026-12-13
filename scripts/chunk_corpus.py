@@ -3,7 +3,6 @@ import statistics
 import sys
 from collections import Counter
 
-
 sys.path.insert(0, "src")
 from graphask.ingest.chunk import (
     CHUNKS_DIR,
@@ -33,13 +32,16 @@ for path in files:
 kept, dropped = drop_reference_like(all_chunks)
 out = CHUNKS_DIR / f"fixed_{args.words}_{args.overlap}.jsonl"
 save_chunks(kept, out)
-save_chunks(dropped, CHUNKS_DIR / "dropped_reference_like.jsonl") # False positives
+save_chunks(dropped, CHUNKS_DIR / "dropped_reference_like.jsonl")  # False positives
 
 sizes = [c.n_words for c in kept]
 counts = list(per_paper.values())
 print(f"{len(files)} papers -> {len(kept)} chunks saved to {out}")
 dropped_by_paper = Counter(c.paper_id for c in dropped)
-print(f"Dropped as reference-like (untagged bibliographies): {len(dropped)} chunks from {len(dropped_by_paper)} papers")
+print(
+    f"Dropped as reference-like (untagged bibliographies): "
+    f"{len(dropped)} chunks from {len(dropped_by_paper)} papers"
+)
 print(f"   most affected: {dropped_by_paper.most_common(8)}")
 median_words = statistics.median(sizes)
 print(f"words per chunk: {min(sizes)}, median {median_words:.0f}, max {max(sizes)}")
