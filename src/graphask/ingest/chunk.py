@@ -1,12 +1,16 @@
 import json
 import re
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
+from itertools import groupby
 from pathlib import Path
 
 from graphask.ingest.structure import Block
 
 DEFAULT_CHUNK_WORDS = 350
 DEFAULT_OVERLAP_WORDS = 50
+DEFAULT_MAX_TOKENS = 450
+DEFAULT_OVERLAP_TOKENS = 50
 CHUNKS_DIR = Path("data/processed/chunks")
 
 NUMBERED_ENTRY_RE = re.compile(r"\[\d{1,3}]\s+[A-Z]")
@@ -24,12 +28,44 @@ class Chunk:
     n_words: int
 
 
+def _window_end(
+    costs: list[int],
+    start: int,
+    max_words: int,
+    max_tokens: int,
+) -> int:
+    end, used = start, 0
+    while end < len(costs) and end - start < max_words:
+        if end > start and used + costs[end] > max_tokens:
+            break
+        used += costs[end]
+        end += 1
+    return end
+
+
+def _next_start(
+    costs: list[int],
+    start: int,
+    end: int,
+    max_words: int,
+    max_tokens: int,
+) -> int:
+    new, used = end, 0
+    while new - 1 > start and end - new < max_words and used + costs[new - 1] <= max_tokens:
+        new -= 1
+        used += costs[new]
+    return new
+
+
 def chunk_document(
     paper_id: str,
     title: str,
     blocks: list[Block],
     chunk_words: int = DEFAULT_CHUNK_WORDS,
     overlap_words: int = DEFAULT_OVERLAP_WORDS,
+    count_tokens: Callable[[str], int] | None = None,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    overlap_tokens: int = DEFAULT_OVERLAP_TOKENS,
 ) -> list[Chunk]:
     if overlap_words >= chunk_words:
         raise ValueError("overlap_words must be smaller than chunk_words")
@@ -41,11 +77,12 @@ def chunk_document(
             words.append(word)
             owner.append(index)
 
+    # without a tokenizer, every words costs 0, so only the word limits apply
+    costs = [count_tokens(w) if count_tokens else 0 for w in words]
     chunks: list[Chunk] = []
-    step = chunk_words - overlap_words
     start = 0
     while start < len(words):
-        end = min(start + chunk_words, len(words))
+        end = _window_end(costs, start, chunk_words, max_tokens)
         first, last = kept[owner[start]], kept[owner[end - 1]]
         chunks.append(
             Chunk(
@@ -61,7 +98,21 @@ def chunk_document(
         )
         if end == len(words):
             break
-        start += step
+        start = _next_start(costs, start, end, overlap_words, overlap_tokens)
+    return chunks
+
+
+def chunk_by_section(paper_id: str, title: str, blocks: list[Block], **kwargs) -> list[Chunk]:
+    chunks: list[Chunk] = []
+    pending: list[Block] = []
+    for section, group in groupby(blocks, key=lambda b: b.section):
+        group = list(group)
+        pending += group
+        if all(b.kind == "heading" for b in group):
+            continue
+        for c in chunk_document(paper_id, title, pending, **kwargs):
+            chunks.append(replace(c, chunk_id=f"{paper_id}:{len(chunks)}", section=section))
+        pending = []
     return chunks
 
 

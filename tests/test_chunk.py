@@ -89,3 +89,19 @@ def test_save_and_load_round_trip_keeps_unicode(tmp_path):
     path = tmp_path / "out" / "chunks.jsonl"
     save_chunks(chunks, path)
     assert load_chunks(path) == chunks
+
+
+def test_token_budget_limits_dense_text():
+    blocks = [Block(words(300), 1)]
+    chunks = chunk_document(
+        "p1", "T", blocks, count_tokens=lambda w: 5, max_tokens=100, overlap_tokens=20
+    )
+    assert all(c.n_words * 5 <= 100 for c in chunks)
+    assert chunks[0].text.split()[-4:] == chunks[1].text.split()[:4]
+    assert {w for c in chunks for w in c.text.split()} == set(words(300).split())
+
+
+def test_a_single_oversized_word_does_not_stall():
+    blocks = [Block("a b c", 1)]
+    chunks = chunk_document("p1", "T", blocks, count_tokens=lambda w: 999, max_tokens=100)
+    assert [c.text for c in chunks] == ["a", "b", "c"]

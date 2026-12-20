@@ -2,7 +2,17 @@ import re
 import unicodedata
 from collections import Counter
 
-HEADING_RE = re.compile(r"^(\d+(\.\d+)*\.?|[A-Z]\.)\s+\S")
+HEADING_RE = re.compile(
+    r"""^
+    (?:
+        [1-9]\d?(?:\.\d{1,2}){0,3}\.?
+      | [A-Z](?:\.\d{1,2}){1,3}
+    )
+    \s+
+    [A-Z][^\n]{2,79}
+    $""",
+    re.VERBOSE,
+)
 REFERENCE_HEADINGS = {
     "references",
     "bibliography",
@@ -35,9 +45,24 @@ def extract_blocks(page) -> list[str]:
     return [clean_text(b[4]) for b in blocks if b[6] == 0 and b[4].strip()]
 
 
+def _looks_like_numbered_heading(text: str) -> bool:
+    line = text.strip()
+    if not HEADING_RE.match(line):
+        return False
+    if line.endswith((".", ",", ";")):
+        return False
+    title = re.sub(r"^|S+\s+", "", line)
+    words = title.split()
+    if len(words) > 12:
+        return False
+    if sum(w.strip(".,").isdigit() for w in words) > 1:
+        return False
+    return True
+
+
 def is_heading(text: str) -> bool:
     compact = re.sub(r"\s+", "", text).lower()  # R EFERENCES become references
-    return bool(HEADING_RE.match(text)) or compact in KNOWN_HEADINGS
+    return _looks_like_numbered_heading(text) or compact in KNOWN_HEADINGS
 
 
 def filter_pages(pages: list[list[str]], min_len: int = 40) -> list[list[str]]:

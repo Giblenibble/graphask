@@ -2,22 +2,40 @@ import argparse
 import statistics
 import sys
 from collections import Counter
+from functools import cache
 
 sys.path.insert(0, "src")
 from graphask.ingest.chunk import (
     CHUNKS_DIR,
     DEFAULT_CHUNK_WORDS,
+    DEFAULT_MAX_TOKENS,
     DEFAULT_OVERLAP_WORDS,
+    chunk_by_section,
     chunk_document,
     drop_reference_like,
     save_chunks,
 )
 from graphask.ingest.store import EXTRACTED_DIR, load_document
+from graphask.retrieval.embeddings import MODEL_NAME
 
 parser = argparse.ArgumentParser(description="Fixed-size chunks from the extracted papers.")
 parser.add_argument("--words", type=int, default=DEFAULT_CHUNK_WORDS)
 parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP_WORDS)
+parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
+parser.add_argument("--strategy", choices=["fixed", "section"], default="fixed")
 args = parser.parse_args()
+
+chunker = chunk_by_section if args.strategy == "section" else chunk_document
+
+from transformers import AutoTokenizer
+
+tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+
+
+@cache
+def count_tokens(word: str) -> int:
+    return len(tokenizer.encode(word, add_special_tokens=False, verbose=False))
+
 
 files = sorted(EXTRACTED_DIR.glob("*.json"))
 all_chunks = []
@@ -25,12 +43,20 @@ per_paper = {}
 for path in files:
     info, blocks = load_document(path)
     paper_id = info["id"].split("v")[0]
-    chunks = chunk_document(paper_id, info["title"], blocks, args.words, args.overlap)
+    chunks = chunker(
+        paper_id,
+        info["title"],
+        blocks,
+        chunk_words=args.words,
+        overlap_words=args.overlap,
+        count_tokens=count_tokens,
+        max_tokens=args.max_tokens,
+    )
     per_paper[paper_id] = len(chunks)
     all_chunks.extend(chunks)
 
 kept, dropped = drop_reference_like(all_chunks)
-out = CHUNKS_DIR / f"fixed_{args.words}_{args.overlap}.jsonl"
+out = CHUNKS_DIR / f"{args.strategy}_{args.words}_{args.overlap}_t{args.max_tokens}.jsonl"
 save_chunks(kept, out)
 save_chunks(dropped, CHUNKS_DIR / "dropped_reference_like.jsonl")  # False positives
 
