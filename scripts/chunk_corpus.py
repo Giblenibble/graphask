@@ -5,6 +5,8 @@ from collections import Counter
 from functools import cache
 
 sys.path.insert(0, "src")
+from graphask.retrieval.embeddings import MODEL_NAME
+
 from graphask.ingest.chunk import (
     CHUNKS_DIR,
     DEFAULT_CHUNK_WORDS,
@@ -16,7 +18,6 @@ from graphask.ingest.chunk import (
     save_chunks,
 )
 from graphask.ingest.store import EXTRACTED_DIR, load_document
-from graphask.retrieval.embeddings import MODEL_NAME
 
 parser = argparse.ArgumentParser(description="Fixed-size chunks from the extracted papers.")
 parser.add_argument("--words", type=int, default=DEFAULT_CHUNK_WORDS)

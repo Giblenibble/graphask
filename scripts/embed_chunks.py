@@ -3,7 +3,6 @@ import statistics
 import sys
 
 sys.path.insert(0, "src")
-from graphask.ingest.chunk import CHUNKS_DIR, load_chunks
 from graphask.retrieval.embeddings import (
     MODEL_NAME,
     embedding_path,
@@ -12,6 +11,8 @@ from graphask.retrieval.embeddings import (
     save_embeddings,
     token_lengths,
 )
+
+from graphask.ingest.chunk import CHUNKS_DIR, load_chunks
 
 parser = argparse.ArgumentParser(description="Embed every chunk with a sentence-embedding model.")
 parser.add_argument("--file", default="fixed_350_50.jsonl")
